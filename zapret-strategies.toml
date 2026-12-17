@@ -1,0 +1,178 @@
+# Curated nfqws2 (bol-van/zapret2) DPI-bypass strategies for Russian ISPs.
+#
+# Each strategy defines modern zapret2 Lua desync arguments passed to nfqws2
+# after loading the standard Lua libraries (/usr/share/zapret2/lua/zapret-lib.lua
+# and /usr/share/zapret2/lua/zapret-antidpi.lua).
+
+schema_version = 1
+
+[[strategy]]
+id = "default-md5-disorder"
+name = "Default MD5 Fake + Multidisorder"
+description = "Balanced upstream zapret2 default: TCP MD5 fake TLS ClientHello with sequence shift + multidisorder at pos 1 & midsld, plus QUIC fake."
+isp_notes = "Good starting point across Rostelecom, MTS, Beeline, and regional TSPU."
+args = [
+  "--filter-tcp=80", "--filter-l7=http", "--payload=http_req",
+  "--lua-desync=fake:blob=fake_default_http:tcp_md5",
+  "--lua-desync=multisplit:pos=method+2",
+  "--new",
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000",
+  "--lua-desync=multidisorder:pos=1,midsld",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=6",
+]
+
+[[strategy]]
+id = "multisplit-sni-basic"
+name = "Clean TLS Multisplit (SNI + MidSLD)"
+description = "Pure TCP segmentation of TLS ClientHello right inside the SNI extension without fake packets. Zero risk of TTL/checksum drops."
+isp_notes = "Works reliably on ISPs that drop bad-checksum or low-TTL fakes (MGTS, MTS, mobile)."
+args = [
+  "--filter-tcp=80", "--filter-l7=http", "--payload=http_req",
+  "--lua-desync=multisplit:pos=method+2",
+  "--new",
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=multisplit:pos=1,sniext+1,midsld",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=6",
+]
+
+[[strategy]]
+id = "multisplit-seqovl"
+name = "TLS Multisplit + Sequence Overlap"
+description = "Splits TLS ClientHello at SNI with TCP sequence overlap (seqovl) to confuse stateful DPI reassemblers."
+isp_notes = "Effective against newer TSPU firmware on Rostelecom and Dom.ru."
+args = [
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=multisplit:pos=2,midsld:seqovl=2:seqovl_pattern=0x1603030000",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=6",
+]
+
+[[strategy]]
+id = "multidisorder-sni"
+name = "TLS Multidisorder (Reverse Segments)"
+description = "Sends TLS ClientHello segments in reverse order around SNI without sending fake packets."
+isp_notes = "Fast and clean on Beeline, Dom.ru, and regional fiber ISPs."
+args = [
+  "--filter-tcp=80", "--filter-l7=http", "--payload=http_req",
+  "--lua-desync=multidisorder:pos=method+2",
+  "--new",
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=multidisorder:pos=1,sniext+1,midsld",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=6",
+]
+
+[[strategy]]
+id = "fakedsplit-autottl"
+name = "Fakedsplit with Auto-TTL"
+description = "Wraps split TLS segments in fake packets with automatic hop-distance TTL calculation so fakes expire right after DPI."
+isp_notes = "Strong all-rounder for Rostelecom, Megafon, and Tele2."
+args = [
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=fakedsplit:pos=midsld:ip_autottl=-2,3-20:blob=fake_default_tls",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=6",
+]
+
+[[strategy]]
+id = "fakeddisorder-badsum"
+name = "Fakeddisorder + Bad Checksum"
+description = "Reverse-order split interleaved with bad-checksum fake TLS ClientHello packets ignored by the destination server."
+isp_notes = "Works well when the ISP does not validate L4 TCP checksums at the edge."
+args = [
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=fakeddisorder:pos=1,midsld:badsum:blob=fake_default_tls",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=6",
+]
+
+[[strategy]]
+id = "fake-badseq-multisplit"
+name = "BadSeq Fake + Multisplit"
+description = "Injects a fake TLS ClientHello with an out-of-window TCP sequence offset followed by SNI multisplit."
+isp_notes = "Reliable on MGTS, MTS, and ISPs that filter badsum and MD5 options."
+args = [
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=fake:blob=fake_default_tls:tcp_seq=-10000:repeats=2",
+  "--lua-desync=multisplit:pos=1,midsld",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=6",
+]
+
+[[strategy]]
+id = "fake-ttl-google-tls"
+name = "Low-TTL Fake (Google TLS) + Multidisorder"
+description = "Sends a fake Google TLS ClientHello with low TTL (ttl=5) before reverse-ordered real ClientHello segments."
+isp_notes = "Tailored for YouTube/googlevideo throttling on Rostelecom and Dom.ru."
+args = [
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=fake:blob=fake_default_tls:ip_ttl=5:repeats=4",
+  "--lua-desync=multidisorder:pos=1,sniext+1",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=8",
+]
+
+[[strategy]]
+id = "fake-ts-fakedsplit"
+name = "Bad-Timestamp Fake + Fakedsplit"
+description = "Uses an invalid TCP timestamp option on fake packets combined with fakedsplit at SNI."
+isp_notes = "Effective on Linux-backed destinations (YouTube, Discord, Cloudflare) when badsum is filtered."
+args = [
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=fakedsplit:pos=midsld:tcp_ts=-600000:blob=fake_default_tls",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=6",
+]
+
+[[strategy]]
+id = "multisplit-tlsrec"
+name = "TLS Record Split + Multisplit"
+description = "Splits the TLS ClientHello across multiple small TCP segments (pos 2, 10, midsld) to break signature matching."
+isp_notes = "Lightweight fallback for strict mobile networks (Megafon, Yota, Beeline LTE)."
+args = [
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=multisplit:pos=2,10,midsld",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=4",
+]
+
+[[strategy]]
+id = "multidisorder-seqovl-md5"
+name = "MD5 Fake + Multidisorder Seqovl"
+description = "Combines TCP MD5 fake packets with reverse-order sequence-overlapping TLS segments for aggressive TSPU bypass."
+isp_notes = "High success rate on stricter Rostelecom and TTK regions."
+args = [
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=3",
+  "--lua-desync=multidisorder:pos=1,midsld:seqovl=2",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=8",
+]
+
+[[strategy]]
+id = "quic-drop-tcp-fakeddisorder"
+name = "TLS Fakeddisorder (TCP-First, Heavy QUIC Fake)"
+description = "Aggressive fakeddisorder on TCP/443 with repeated QUIC fakes for YouTube and Discord voice/media stability."
+isp_notes = "Useful when QUIC is heavily throttled and browsers need clean TLS fallback."
+args = [
+  "--filter-tcp=443", "--filter-l7=tls", "--payload=tls_client_hello",
+  "--lua-desync=fake:blob=fake_default_tls:tcp_seq=-66000:tcp_ack=-66000:repeats=2",
+  "--lua-desync=fakeddisorder:pos=2,sniext+1:tcp_md5:blob=fake_default_tls",
+  "--new",
+  "--filter-udp=443", "--filter-l7=quic", "--payload=quic_initial",
+  "--lua-desync=fake:blob=fake_default_quic:repeats=11",
+]

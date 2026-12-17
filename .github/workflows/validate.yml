@@ -1,0 +1,84 @@
+name: Validate rules & privacy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
+      - name: Validate YAML overlays and TOML strategies
+        run: |
+          python3 - <<'PY'
+          import glob, pathlib, sys, tomllib, yaml
+
+          yaml_files = ["overlay.yaml", *sorted(glob.glob("overlays/*.yaml"))]
+          for path in yaml_files:
+              with open(path, encoding="utf-8") as f:
+                  data = yaml.safe_load(f)
+              if not isinstance(data, dict):
+                  sys.exit(f"ERROR: {path} must be a YAML mapping")
+              if "rules" in data:
+                  sys.exit(f"ERROR: {path} uses 'rules:' instead of 'prepend-rules:' (incompatible with conchy-vpnx merge.rs)")
+              for rule in data.get("prepend-rules", []):
+                  if not isinstance(rule, str) or "," not in rule:
+                      sys.exit(f"ERROR: malformed rule in {path}: {rule!r}")
+              print(f"OK YAML: {path} ({len(data.get('rule-providers', {}))} providers, {len(data.get('prepend-rules', []))} rules)")
+
+          with open("zapret-strategies.toml", "rb") as f:
+              strategies = tomllib.load(f)
+          items = strategies.get("strategy", [])
+          assert len(items) >= 1, "zapret-strategies.toml must define at least one strategy"
+          seen = set()
+          for s in items:
+              for key in ("id", "name", "description", "args"):
+                  assert key in s and s[key], f"missing {key} in strategy {s}"
+              assert s["id"] not in seen, f"duplicate strategy id: {s['id']}"
+              seen.add(s["id"])
+          print(f"OK TOML: zapret-strategies.toml ({len(items)} strategies)")
+          PY
+
+      - name: Scan for leaked public IPs, UUIDs, and secrets
+        run: |
+          python3 - <<'PY'
+          import ipaddress, pathlib, re, sys
+
+          uuid_re = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+          ipv4_re = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+          secret_re = re.compile(r"(?i)(vless://|vmess://|trojan://|ss://|hysteria2?://|reality-opts|short-id|public-key|private-key|token=|password:)")
+
+          errors = []
+          for p in sorted(pathlib.Path(".").rglob("*")):
+              if p.is_dir() or ".git" in p.parts:
+                  continue
+              text = p.read_text(encoding="utf-8", errors="ignore")
+              for lineno, line in enumerate(text.splitlines(), 1):
+                  if uuid_re.search(line):
+                      errors.append(f"{p}:{lineno}: UUID detected")
+                  if secret_re.search(line) and ".github/workflows" not in str(p):
+                      errors.append(f"{p}:{lineno}: secret/proxy URI pattern detected")
+                  for m in ipv4_re.finditer(line):
+                      try:
+                          ip = ipaddress.IPv4Address(m.group(0))
+                      except ValueError:
+                          continue
+                      if not (ip.is_private or ip.is_loopback or ip.is_reserved or ip.is_unspecified):
+                          errors.append(f"{p}:{lineno}: public IPv4 detected: {ip}")
+
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print("OK PRIVACY: no public IPs, UUIDs, or secrets found")
+          PY

@@ -1,0 +1,39 @@
+# Optional companion overlay for Zapret2 (nfqws2) mode.
+# Routes DPI-throttled but geo-accessible services directly to the ISP so
+# local nfqws2 handles them at full line speed without burning VPN bandwidth.
+#
+# Enable ONLY when Zapret2 / nfqws2 DPI bypass is active.
+
+rule-providers:
+  dpi_youtube:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/youtube.mrs
+    path: ./ruleset/conchy/dpi_youtube.mrs
+    interval: 86400
+
+  dpi_discord:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/discord.mrs
+    path: ./ruleset/conchy/dpi_discord.mrs
+    interval: 86400
+
+prepend-rules:
+  # --- YouTube (DPI-throttled, handled locally by nfqws2) ---
+  - DOMAIN-SUFFIX,youtube.com,DIRECT
+  - DOMAIN-SUFFIX,googlevideo.com,DIRECT
+  - DOMAIN-SUFFIX,ytimg.com,DIRECT
+  - DOMAIN-SUFFIX,youtu.be,DIRECT
+  - DOMAIN-SUFFIX,ggpht.com,DIRECT
+  - RULE-SET,dpi_youtube,DIRECT
+
+  # --- Discord (DPI-blocked, handled locally by nfqws2) ---
+  - DOMAIN-SUFFIX,discord.com,DIRECT
+  - DOMAIN-SUFFIX,discordapp.com,DIRECT
+  - DOMAIN-SUFFIX,discord.gg,DIRECT
+  - DOMAIN-SUFFIX,discord.media,DIRECT
+  - DOMAIN-SUFFIX,discordapp.net,DIRECT
+  - RULE-SET,dpi_discord,DIRECT

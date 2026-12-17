@@ -1,0 +1,136 @@
+# conchy-vpnx community overlay
+# Policy: everything falls through to the subscription's Proxy group,
+# except LAN/private networks, RU domestic services, and Games (-> DIRECT).
+#
+# Compatible with conchy-vpnx merge.rs (`rule-providers` deep-merged,
+# `prepend-rules` prepended ahead of subscription rules).
+
+rule-providers:
+  ru_bundle:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/legiz-ru/mihomo-rule-sets/main/ru-bundle/rule.mrs
+    path: ./ruleset/conchy/ru_bundle.mrs
+    interval: 86400
+
+  ru_geosite:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ru.mrs
+    path: ./ruleset/conchy/ru_geosite.mrs
+    interval: 86400
+
+  ru_geoip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/ru.mrs
+    path: ./ruleset/conchy/ru_geoip.mrs
+    interval: 86400
+
+  games_all:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-games.mrs
+    path: ./ruleset/conchy/games_all.mrs
+    interval: 86400
+
+  games_steam:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/steam.mrs
+    path: ./ruleset/conchy/games_steam.mrs
+    interval: 86400
+
+  games_epic:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/epicgames.mrs
+    path: ./ruleset/conchy/games_epic.mrs
+    interval: 86400
+
+  games_blizzard:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/blizzard.mrs
+    path: ./ruleset/conchy/games_blizzard.mrs
+    interval: 86400
+
+  games_riot:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/riot.mrs
+    path: ./ruleset/conchy/games_riot.mrs
+    interval: 86400
+
+  games_ea:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/ea.mrs
+    path: ./ruleset/conchy/games_ea.mrs
+    interval: 86400
+
+  games_ubisoft:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/ubisoft.mrs
+    path: ./ruleset/conchy/games_ubisoft.mrs
+    interval: 86400
+
+  games_gog:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/gog.mrs
+    path: ./ruleset/conchy/games_gog.mrs
+    interval: 86400
+
+prepend-rules:
+  # --- LAN & RFC1918 private networks ---
+  - GEOIP,LAN,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+
+  # --- RU TLDs, major domestic CDNs & services ---
+  - DOMAIN-SUFFIX,ru,DIRECT
+  - DOMAIN-SUFFIX,xn--p1ai,DIRECT
+  - DOMAIN-SUFFIX,su,DIRECT
+  - DOMAIN-SUFFIX,yastatic.net,DIRECT
+  - DOMAIN-SUFFIX,yandexcloud.net,DIRECT
+  - DOMAIN-SUFFIX,userapi.com,DIRECT
+  - DOMAIN-SUFFIX,vkvideo.cloud,DIRECT
+  - DOMAIN-SUFFIX,mycdn.me,DIRECT
+  - RULE-SET,ru_bundle,DIRECT
+  - RULE-SET,ru_geosite,DIRECT
+  - RULE-SET,ru_geoip,DIRECT,no-resolve
+
+  # --- Games Layer 1: Domain .mrs sets & launchers ---
+  - DOMAIN-SUFFIX,valvesoftware.com,DIRECT
+  - DOMAIN-SUFFIX,battle.net,DIRECT
+  - RULE-SET,games_steam,DIRECT
+  - RULE-SET,games_epic,DIRECT
+  - RULE-SET,games_blizzard,DIRECT
+  - RULE-SET,games_riot,DIRECT
+  - RULE-SET,games_ea,DIRECT
+  - RULE-SET,games_ubisoft,DIRECT
+  - RULE-SET,games_gog,DIRECT
+  - RULE-SET,games_all,DIRECT
+
+  # --- Games Layer 2: Universal Linux game launcher paths ---
+  - PROCESS-PATH-REGEX,(?i).*(steamapps/common|Heroic/Games|Lutris|Games/|PortProton|bottles/drive_c).*,DIRECT
+
+  # --- Games Layer 3: Game runtime & native process names ---
+  - PROCESS-NAME,gamescope,DIRECT
+  - PROCESS-NAME,reaper,DIRECT
+  - PROCESS-NAME,dota2,DIRECT
+  - PROCESS-NAME,cs2,DIRECT
